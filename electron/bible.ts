@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { BIBLE_BOOKS, BIBLE_DOWNLOADS, BIBLE_ID_PATTERN, TWI_BOOK_NAMES, findBook, type BibleInfo } from '../shared/bible';
+import { PhraseIndex, type QuoteMatch, type VerseLocation } from '../shared/voice-match';
 
 const MAX_FILE_BYTES = 80 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000;
@@ -419,4 +420,34 @@ export async function importBible(parent: BrowserWindow | null): Promise<BibleIn
   const id = `import-${randomUUID().slice(0, 8)}`;
   await save(id, bible);
   return toInfo(id, bible);
+}
+
+// ----- Voice detection: finding a quoted verse -----
+
+const quoteIndexes = new WeakMap<StoredBible, PhraseIndex<VerseLocation>>();
+
+function quoteIndexFor(bible: StoredBible): PhraseIndex<VerseLocation> {
+  const hit = quoteIndexes.get(bible);
+  if (hit) return hit;
+  const items: { entry: VerseLocation; text: string }[] = [];
+  for (const book of bible.books) {
+    book.chapters.forEach((verses, c) => verses.forEach((text, v) => items.push({ entry: { book: book.n, chapter: c + 1, verse: v + 1 }, text })));
+  }
+  const index = new PhraseIndex(items);
+  quoteIndexes.set(bible, index);
+  return index;
+}
+
+/** Builds the search index ahead of time, so the first quote is found without a delay. */
+export async function prepareQuoteSearch(id: unknown): Promise<void> {
+  if (typeof id !== 'string' || !BIBLE_ID_PATTERN.test(id)) throw new Error('Invalid Bible.');
+  quoteIndexFor(await load(id));
+}
+
+/** The verses that best match what was heard, best first. */
+export async function findQuote(id: unknown, heard: unknown): Promise<QuoteMatch[]> {
+  if (typeof id !== 'string' || !BIBLE_ID_PATTERN.test(id)) throw new Error('Invalid Bible.');
+  if (typeof heard !== 'string' || heard.length > 2000) throw new Error('Invalid text.');
+  const index = quoteIndexFor(await load(id));
+  return index.search(heard, { limit: 3 }).map((m) => ({ ...m.entry, matched: m.matched, coverage: m.coverage }));
 }

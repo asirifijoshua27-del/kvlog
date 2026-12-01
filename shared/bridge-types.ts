@@ -3,6 +3,7 @@
 import type { AppData, LoadResult, MediaImportResult, SaveResult, PresentationImportResult } from './data-types';
 import type { OutputRole, OutputSnapshot, OutputsStatus } from './output-types';
 import type { BibleInfo } from './bible';
+import type { QuoteMatch, VoiceModelId, VoiceSystemState } from './voice-match';
 import type { SongImportMode, SongImportResult } from './song-import';
 import type { BackupResult, UsageEntry, UsageSummaryRow } from './usage';
 import type { AutoBackupInfo, UpdateState } from './system';
@@ -89,6 +90,18 @@ export interface KvlogBridge {
   deleteBible(id: string): Promise<void>;
   /** Verse texts of one chapter (index 0 = verse 1). */
   getBibleChapter(id: string, book: number, chapter: number): Promise<string[]>;
+  /** Voice detection: builds a Bible's quote search ahead of time. */
+  prepareBibleQuotes(id: string): Promise<void>;
+  /** Voice detection: the verses that best match what was heard. */
+  findBibleQuote(id: string, heard: string): Promise<QuoteMatch[]>;
+
+  getVoiceState(): Promise<VoiceSystemState>;
+  onVoiceState(callback: (state: VoiceSystemState) => void): () => void;
+  downloadVoiceModel(id: VoiceModelId): Promise<void>;
+  deleteVoiceModel(id: VoiceModelId): Promise<void>;
+  /** Saves the online speech service key (encrypted). An empty string removes it. */
+  setVoiceKey(key: string): Promise<void>;
+  getVoiceKey(): Promise<string | null>;
 
   // Media Library
   importMedia(): Promise<MediaImportResult>;

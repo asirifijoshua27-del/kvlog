@@ -8,6 +8,7 @@ import type { OutputRole, OutputSnapshot, OutputsStatus } from '../shared/output
 import type { SongImportMode } from '../shared/song-import';
 import type { UsageEntry } from '../shared/usage';
 import type { UpdateState } from '../shared/system';
+import type { VoiceModelId, VoiceSystemState } from '../shared/voice-match';
 import type { LyricsSourceSettings, LyricsSourceState, ObsOutputAction, ObsSettingsInput, ObsState, ObsAudioLevels } from '../shared/obs-types';
 
 /** Subscribes to a main-process event and returns an unsubscribe function. */
@@ -61,6 +62,15 @@ const bridge: KvlogBridge = {
   renameBible: (id: string, abbrev: string, name: string) => ipcRenderer.invoke('bible:rename', id, abbrev, name),
   deleteBible: (id: string) => ipcRenderer.invoke('bible:delete', id),
   getBibleChapter: (id: string, book: number, chapter: number) => ipcRenderer.invoke('bible:chapter', id, book, chapter),
+  prepareBibleQuotes: (id: string) => ipcRenderer.invoke('bible:prepare-quotes', id),
+  findBibleQuote: (id: string, heard: string) => ipcRenderer.invoke('bible:find-quote', id, heard),
+
+  getVoiceState: () => ipcRenderer.invoke('voice:get-state'),
+  onVoiceState: (callback) => listen<VoiceSystemState>('voice:state', callback),
+  downloadVoiceModel: (id: VoiceModelId) => ipcRenderer.invoke('voice:download-model', id),
+  deleteVoiceModel: (id: VoiceModelId) => ipcRenderer.invoke('voice:delete-model', id),
+  setVoiceKey: (key: string) => ipcRenderer.invoke('voice:set-key', key),
+  getVoiceKey: () => ipcRenderer.invoke('voice:get-key'),
 
   importMedia: () => ipcRenderer.invoke('media:import'),
   importPresentation: () => ipcRenderer.invoke('media:import-presentation'),

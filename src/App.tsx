@@ -21,6 +21,8 @@ import { useOutputPublisher } from './state/useOutputPublisher';
 import { useMediaStatus } from './state/useMediaStatus';
 import { useObs } from './services/obs';
 import { useUpdates } from './services/updates';
+import { useVoice } from './voice/useVoice';
+import { VoiceStrip } from './voice/VoiceControls';
 import { BroadcastManager } from './modules/broadcast/BroadcastManager';
 import { SettingsView } from './modules/settings/SettingsView';
 import { PlannedModule } from './modules/PlannedModule';
@@ -77,6 +79,7 @@ export default function App() {
   useOutputPublisher(presentation);
   useOverlayAutoHide(presentation, dispatch);
   useLiveAutomation(presentation, obs);
+  const voice = useVoice(presentation, dispatch);
 
   const projectorOn = outputs.status?.projector.open ?? outputOpen;
   const { toggle: toggleOutput } = outputs;
@@ -153,6 +156,7 @@ export default function App() {
           dispatch={dispatch}
           counts={{ items: presentation.library.length, plans: presentation.plans.length }}
           updates={updates}
+          voice={voice}
         />
       );
       break;
@@ -165,8 +169,11 @@ export default function App() {
     <TemplatesContext.Provider value={presentation.templates}>
     <div className={`app${navHidden ? ' nav-hidden' : ''}`}>
       {!navHidden && <Sidebar active={activeModule} onSelect={setActiveModule} />}
-      <Toolbar title={meta.label} description={meta.description} state={presentation} dispatch={dispatch} onPresent={openOutput} presenting={projectorOn} obs={obs.state} navHidden={navHidden} onToggleNav={toggleNav} />
-      <main className="workspace">{content}</main>
+      <Toolbar title={meta.label} description={meta.description} state={presentation} dispatch={dispatch} onPresent={openOutput} presenting={projectorOn} obs={obs.state} navHidden={navHidden} onToggleNav={toggleNav} voice={voice} />
+      <main className="workspace">
+        <VoiceStrip voice={voice} onOpenSettings={() => setActiveModule('settings')} />
+        <div className="workspace-body">{content}</div>
+      </main>
       <StatusBar state={presentation} displays={displays} saveStatus={persistence.status} version={appInfo.info?.version} />
       {persistence.notice && (
         <div className="toast" role="alert">

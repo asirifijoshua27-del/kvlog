@@ -20,6 +20,8 @@ interface MachineSettings {
   assignments: Partial<Record<OutputRole, DisplayAssignment>>;
   obs: ObsStoredSettings;
   lyrics: LyricsSourceSettings;
+  /** Voice detection, online engine: base64 of the encrypted API key, or null. */
+  voiceKeyEncrypted: string | null;
 }
 
 const ROLES: OutputRole[] = ['projector', 'stage'];
@@ -27,9 +29,11 @@ export const DEFAULT_OBS: ObsStoredSettings = { host: '127.0.0.1', port: 4455, a
 
 export const DEFAULT_LYRICS: LyricsSourceSettings = { enabled: false, port: 4460, mode: 'full' };
 
-let settings: MachineSettings = { version: 1, assignments: {}, obs: { ...DEFAULT_OBS }, lyrics: { ...DEFAULT_LYRICS } };
+const defaults = (): MachineSettings => ({ version: 1, assignments: {}, obs: { ...DEFAULT_OBS }, lyrics: { ...DEFAULT_LYRICS }, voiceKeyEncrypted: null });
+let settings: MachineSettings = defaults();
 /** Used only when encryption is unavailable: the password lives in memory until KVLOG closes. */
 let memoryPassword: string | null = null;
+let memoryVoiceKey: string | null = null;
 let saveTimer: NodeJS.Timeout | null = null;
 
 function settingsPath(): string {
@@ -78,6 +82,7 @@ export function loadSettings(): void {
     const assignments: MachineSettings['assignments'] = {};
     let obs = { ...DEFAULT_OBS };
     let lyrics = { ...DEFAULT_LYRICS };
+    let voiceKeyEncrypted: string | null = null;
     if (typeof raw === 'object' && raw !== null) {
       const r = raw as Record<string, unknown>;
       if (typeof r.assignments === 'object' && r.assignments !== null) {
@@ -88,10 +93,11 @@ export function loadSettings(): void {
       }
       obs = readObs(r.obs);
       lyrics = readLyrics(r.lyrics);
+      if (typeof r.voiceKeyEncrypted === 'string' && r.voiceKeyEncrypted.length < 4096) voiceKeyEncrypted = r.voiceKeyEncrypted;
     }
-    settings = { version: 1, assignments, obs, lyrics };
+    settings = { version: 1, assignments, obs, lyrics, voiceKeyEncrypted };
   } catch {
-    settings = { version: 1, assignments: {}, obs: { ...DEFAULT_OBS }, lyrics: { ...DEFAULT_LYRICS } };
+    settings = defaults();
   }
 }
 
@@ -168,5 +174,33 @@ export function setObsSettings(input: { host: string; port: number; autoConnect:
     }
   }
   settings = { ...settings, obs };
+  scheduleSave();
+}
+
+export function hasVoiceKey(): boolean {
+  return settings.voiceKeyEncrypted !== null || memoryVoiceKey !== null;
+}
+
+/** The online speech service's API key, decrypted. null when none is saved. */
+export function getVoiceKey(): string | null {
+  if (memoryVoiceKey !== null) return memoryVoiceKey;
+  const stored = settings.voiceKeyEncrypted;
+  if (!stored || !canEncrypt()) return null;
+  try {
+    return safeStorage.decryptString(Buffer.from(stored, 'base64'));
+  } catch {
+    return null;
+  }
+}
+
+/** Saves the online speech service's API key, encrypted by Windows. '' removes it. */
+export function setVoiceKey(key: string): void {
+  memoryVoiceKey = null;
+  let voiceKeyEncrypted: string | null = null;
+  if (key !== '') {
+    if (canEncrypt()) voiceKeyEncrypted = safeStorage.encryptString(key).toString('base64');
+    else memoryVoiceKey = key;
+  }
+  settings = { ...settings, voiceKeyEncrypted };
   scheduleSave();
 }

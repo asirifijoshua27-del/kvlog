@@ -2,6 +2,8 @@ import { useState, type Dispatch } from 'react';
 import { BackupCard } from './BackupCard';
 import { UsageCard } from './UsageCard';
 import { UpdatesCard } from './UpdatesCard';
+import { VoiceCard } from '../../voice/VoiceCard';
+import type { VoiceController } from '../../voice/useVoice';
 import type { UpdateState } from '../../../shared/system';
 import type { PresentationAction, PresentationState } from '../../state/presentation';
 import { FolderOpen, Info } from 'lucide-react';
@@ -47,9 +49,10 @@ interface SettingsViewProps {
   state: PresentationState;
   dispatch: Dispatch<PresentationAction>;
   updates: UpdateState | null;
+  voice: VoiceController;
 }
 
-export function SettingsView({ meta, appInfo, persistence, counts, state, dispatch, updates }: SettingsViewProps) {
+export function SettingsView({ meta, appInfo, persistence, counts, state, dispatch, updates, voice }: SettingsViewProps) {
   const Icon = meta.icon;
   const info = appInfo.info;
   const [revealError, setRevealError] = useState<string | null>(null);
@@ -133,6 +136,8 @@ export function SettingsView({ meta, appInfo, persistence, counts, state, dispat
             {revealError && <p className="bad-text">{revealError}</p>}
           </div>
         </section>
+
+        <VoiceCard voice={voice} />
 
         <UpdatesCard updates={updates} persistence={persistence} />
 
