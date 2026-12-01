@@ -29,7 +29,7 @@
 .ed-box { position: absolute; box-sizing: border-box; border: 1px dashed rgba(255, 255, 255, 0.28); cursor: move; z-index: 1; }
 .ed-box:hover { border-color: rgba(147, 180, 255, 0.8); }
 .ed-box.is-selected { border: 1.5px solid var(--accent); z-index: 2; }
-.ed-box-label { position: absolute; left: -1px; top: -18px; padding: 1px 5px; border-radius: 3px 3px 0 0; background: var(--accent); color: #fff; font-size: 10px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; }
+.ed-box-label { position: absolute; left: -1px; top: -18px; padding: 1px 5px; border-radius: 3px 3px 0 0; background: var(--accent-strong); color: #fff; font-size: 10px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; }
 .ed-box:hover .ed-box-label, .ed-box.is-selected .ed-box-label { opacity: 1; }
 .ed-h { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 1.5px solid var(--accent); border-radius: 2px; background: #fff; }
 .ed-h-nw { left: 0; top: 0; cursor: nwse-resize; }
@@ -75,7 +75,7 @@
 .ins-toggles { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 5px; }
 .ins-toggle { display: grid; place-items: center; width: 26px; height: 24px; border: 0; border-radius: 3px; background: transparent; color: var(--text-2); cursor: pointer; }
 .ins-toggle:hover { background: var(--hover); color: var(--text); }
-.ins-toggle.is-on { background: var(--accent); color: #fff; }
+.ins-toggle.is-on { background: var(--accent-strong); color: #fff; }
 .ins-inline { font-size: 12px; }
 .ins-range { flex: 1; accent-color: var(--accent); }
 

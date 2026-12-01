@@ -9,9 +9,11 @@
   --border-strong: #313842;
   --text: #e5e7ea;
   --text-2: #a2a9b3;
-  --text-3: #737b86;
+  --text-3: #808893;
   --accent: #4b8fe2;
   --accent-hi: #6ea5ea;
+  --accent-strong: #2f74c8;
+  --accent-strong-hover: #2766b3;
   --accent-soft: rgba(75, 143, 226, 0.14);
   --live: #e5484d;
   --live-text: #ff8b8e;
@@ -55,7 +57,7 @@ a:hover { color: #9cc1f0; }
   background: var(--surface); border-right: 1px solid var(--border);
 }
 .brand { height: 56px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--border); }
-.brand-mark { width: 28px; height: 28px; border-radius: 6px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 11px; letter-spacing: 0.04em; }
+.brand-mark { width: 28px; height: 28px; border-radius: 6px; background: var(--accent-strong); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 11px; letter-spacing: 0.04em; }
 .brand-name { font-weight: 700; font-size: 13px; letter-spacing: 0.16em; }
 .brand-sub { font-size: 11px; color: var(--text-3); }
 .nav { flex: 1; overflow: auto; padding: 12px 8px; display: flex; flex-direction: column; gap: 16px; }
@@ -179,8 +181,8 @@ a:hover { color: #9cc1f0; }
 
 .btn { height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); cursor: pointer; white-space: nowrap; }
 .btn:hover { background: var(--hover); }
-.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn-primary:hover { background: var(--accent-hi); }
+.btn-primary { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+.btn-primary:hover { background: var(--accent-strong-hover); border-color: var(--accent-strong-hover); }
 
 /* ---------- Slide renderer ---------- */
 .slide { position: relative; width: 100%; aspect-ratio: 16 / 9; container-type: inline-size; overflow: hidden; border-radius: 4px; background: #000; }
