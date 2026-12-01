@@ -262,3 +262,30 @@ a:hover { color: #9cc1f0; }
 .toast-update { bottom: 72px; }
 
 .brand-logo { width: 34px; height: 34px; border-radius: 8px; flex-shrink: 0; }
+
+/* Voice detection */
+.workspace { display: flex; flex-direction: column; }
+.workspace-body { flex: 1; min-height: 0; overflow: hidden; }
+.tool-btn.is-listening { background: var(--live-soft); border-color: rgba(229, 72, 77, 0.45); color: var(--live-text); }
+.spin { animation: kv-spin 1s linear infinite; }
+@keyframes kv-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.voice-strip { flex-shrink: 0; display: flex; align-items: center; gap: 12px; min-height: 34px; padding: 4px 12px 4px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
+.voice-strip.is-error { color: var(--live-text); background: var(--surface-2); }
+.voice-strip.is-warn .voice-status { color: #f0b35a; }
+.voice-meter { width: 46px; height: 6px; flex-shrink: 0; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.voice-meter span { display: block; width: 100%; height: 100%; background: var(--ok); transform-origin: left; transform: scaleX(0.02); transition: transform 0.1s linear; }
+.voice-status { flex-shrink: 0; color: var(--text-3); white-space: nowrap; }
+.voice-heard { flex: 1; min-width: 0; font-style: italic; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.voice-action { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; max-width: 45%; }
+.voice-action .tag { margin-left: 0; }
+.voice-action-label { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.voice-action-time { color: var(--text-3); white-space: nowrap; }
+.voice-card .help { color: var(--text-2); }
+.voice-models { display: flex; flex-direction: column; gap: 6px; }
+.voice-model { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.voice-model.is-chosen { border-color: var(--accent); }
+.voice-model-state { font-size: 12px; }
+.voice-progress { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); color: var(--text-2); }
+.voice-detect { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; }
+.voice-detect legend { margin-bottom: 6px; }

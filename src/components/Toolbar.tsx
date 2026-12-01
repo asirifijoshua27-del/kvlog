@@ -6,6 +6,8 @@ import { describeObsConnection } from '../services/obs';
 import type { ObsOutputStatus, ObsState } from '../../shared/obs-types';
 import { useClock } from '../services/useClock';
 import type { PresentationAction, PresentationState } from '../state/presentation';
+import { VoiceButton } from '../voice/VoiceControls';
+import type { VoiceController } from '../voice/useVoice';
 
 interface ToolbarProps {
   title: string;
@@ -18,6 +20,7 @@ interface ToolbarProps {
   obs: ObsState | null;
   navHidden: boolean;
   onToggleNav: () => void;
+  voice: VoiceController;
 }
 
 function obsTone(obs: ObsState | null): PillTone {
@@ -35,7 +38,7 @@ function outputPill(obs: ObsState | null, status: ObsOutputStatus | null, flagTe
   return { value: status.flag ? flagText : status.timecode.split('.')[0], tone: status.flag ? 'warn' : 'live' };
 }
 
-export function Toolbar({ title, description, state, dispatch, onPresent, presenting, obs, navHidden, onToggleNav }: ToolbarProps) {
+export function Toolbar({ title, description, state, dispatch, onPresent, presenting, obs, navHidden, onToggleNav, voice }: ToolbarProps) {
   const clock = useClock();
   const stream = outputPill(obs, obs?.stream ?? null, 'Reconnecting');
   const record = outputPill(obs, obs?.record ?? null, 'Paused');
@@ -74,6 +77,7 @@ export function Toolbar({ title, description, state, dispatch, onPresent, presen
           <span className="tool-btn-text">Clear</span>
         </button>
         <AlertControl state={state} dispatch={dispatch} />
+        <VoiceButton voice={voice} />
         <button type="button" className={`tool-btn labeled${presenting ? ' is-live' : ''}`} aria-pressed={presenting}
           title={presenting ? 'Close the projector (F5)' : 'Open the projector (F5)'} onClick={onPresent}>
           <MonitorPlay size={15} aria-hidden="true" />

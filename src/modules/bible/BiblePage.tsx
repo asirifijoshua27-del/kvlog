@@ -4,12 +4,12 @@ import { EmptyState, Panel } from '../../components/Panel';
 import { ConfirmButton } from '../../components/ConfirmButton';
 import { SlideView } from '../../components/SlideView';
 import { createItem } from '../../data/itemFactory';
-import { buildScriptureContent, loadChapter, loadPassage, useBibles, type BibleLibrary, type PassageVerse } from '../../services/bible';
+import { BIBLE_QUICK_ID, buildScriptureContent, loadChapter, loadPassage, useBibles, type BibleLibrary, type PassageVerse } from '../../services/bible';
 import { getActivePlan, type PresentationAction, type PresentationState } from '../../state/presentation';
 import { BIBLE_DOWNLOADS, formatReference, parseReference, type BibleInfo, type BibleRef } from '../../../shared/bible';
 
 /** The library item that "Show live" reuses, so quick look-ups do not fill the library. */
-const QUICK_ID = 'bible-live';
+const QUICK_ID = BIBLE_QUICK_ID;
 const PER_SLIDE_OPTIONS = [1, 2, 3, 4];
 
 function usePersisted<T extends string | number | boolean>(key: string, initial: T): [T, (value: T) => void] {

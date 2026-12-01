@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 // Strict Content Security Policy injected into the production build only.
 // (In development, Electron's main process sets a CSP header that allows Vite's hot reload.)
 const PRODUCTION_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: kvlog-media:; media-src 'self' blob: kvlog-media:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'";
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: kvlog-media:; media-src 'self' blob: kvlog-media:; font-src 'self' data:; connect-src 'self' kvlog-model: wss://api.deepgram.com; object-src 'none'; base-uri 'self'";
 
 function productionCsp(): Plugin {
   return {
@@ -22,6 +22,8 @@ function productionCsp(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), productionCsp()],
+  // The offline speech recogniser runs in a module worker.
+  worker: { format: 'es' },
   server: {
     host: '127.0.0.1',
     port: 5173,

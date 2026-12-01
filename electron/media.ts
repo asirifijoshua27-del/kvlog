@@ -35,10 +35,14 @@ export function mediaDir(): string {
   return path.join(app.getPath('userData'), 'media');
 }
 
-/** Must be called before the app is ready. `stream` lets videos play and seek. */
-export function registerMediaScheme(): void {
+/**
+ * Must be called before the app is ready. `stream` lets videos play and seek. Electron allows
+ * only one registration, so other schemes (`extra`) are registered in the same call.
+ */
+export function registerMediaScheme(extra: Electron.CustomScheme[] = []): void {
   protocol.registerSchemesAsPrivileged([
-    { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }
+    { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+    ...extra
   ]);
 }
 

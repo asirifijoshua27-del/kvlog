@@ -6,10 +6,12 @@ import type { LoadResult, SaveResult, PresentationImportResult } from '../shared
 import type { MediaImportResult } from '../shared/data-types';
 import type { OutputRole, OutputSnapshot, OutputsStatus } from '../shared/output-types';
 import { dataFilePath, loadAppData, saveAppData } from './storage';
-import { loadSettings } from './settings';
+import { getVoiceKey, loadSettings, setVoiceKey } from './settings';
+import { MODEL_SCHEME_DEFINITION, deleteModel, downloadModel, getVoiceState, handleModelProtocol, initVoice, voiceStateChanged } from './voice';
+import type { QuoteMatch, VoiceSystemState } from '../shared/voice-match';
 import { deleteMediaFile, findMissingMedia, handleMediaProtocol, importMedia, importPresentation, registerMediaScheme, savePresentationPages } from './media';
 import { OutputManager, validateSnapshot } from './outputs';
-import { deleteBible, downloadBible, getChapter, importBible, listBibles, renameBible } from './bible';
+import { deleteBible, downloadBible, findQuote, getChapter, importBible, listBibles, prepareQuoteSearch, renameBible } from './bible';
 import type { BibleInfo } from '../shared/bible';
 import { ObsService } from './obs';
 import { LyricsServer, LYRICS_SOURCE_NAME } from './lyrics';
@@ -343,6 +345,36 @@ function registerIpcHandlers(): void {
     assertTrustedSender(event);
     return getChapter(id, book, chapter);
   });
+  ipcMain.handle('bible:prepare-quotes', async (event, id: unknown): Promise<void> => {
+    assertTrustedSender(event);
+    await prepareQuoteSearch(id);
+  });
+  ipcMain.handle('bible:find-quote', async (event, id: unknown, heard: unknown): Promise<QuoteMatch[]> => {
+    assertTrustedSender(event);
+    return findQuote(id, heard);
+  });
+  ipcMain.handle('voice:get-state', (event): VoiceSystemState => {
+    assertTrustedSender(event);
+    return getVoiceState();
+  });
+  ipcMain.handle('voice:download-model', async (event, id: unknown): Promise<void> => {
+    assertTrustedSender(event);
+    await downloadModel(id);
+  });
+  ipcMain.handle('voice:delete-model', async (event, id: unknown): Promise<void> => {
+    assertTrustedSender(event);
+    await deleteModel(id);
+  });
+  ipcMain.handle('voice:set-key', (event, key: unknown): void => {
+    assertTrustedSender(event);
+    if (typeof key !== 'string' || key.length > 512 || /\s/.test(key)) throw new Error('That does not look like an API key.');
+    setVoiceKey(key);
+    voiceStateChanged();
+  });
+  ipcMain.handle('voice:get-key', (event): string | null => {
+    assertTrustedSender(event);
+    return getVoiceKey();
+  });
   ipcMain.handle('media:find-missing', async (event, fileNames: unknown): Promise<string[]> => {
     assertTrustedSender(event);
     return findMissingMedia(fileNames);
@@ -437,13 +469,23 @@ function installSecurityPolicies(): void {
   if (isDev) {
     // Development only: Vite's hot reload needs an inline script and a websocket.
     const devCsp =
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: kvlog-media:; media-src 'self' blob: kvlog-media:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:5173 http://127.0.0.1:5173; object-src 'none'";
+      "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: kvlog-media:; media-src 'self' blob: kvlog-media:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:5173 http://127.0.0.1:5173 kvlog-model: wss://api.deepgram.com; object-src 'none'";
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [devCsp] } });
     });
   }
-  // KVLOG does not need camera, microphone, notifications etc. in the renderer. OBS handles capture.
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  // The only device permission: the microphone, for voice detection, in the main window only.
+  // No camera, notifications etc. OBS handles video capture.
+  const isMainWindow = (contents: Electron.WebContents | null) => !!contents && !!mainWindow && !mainWindow.isDestroyed() && contents.id === mainWindow.webContents.id;
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const mediaTypes = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+    const audioOnly = permission === 'media' && mediaTypes.length > 0 && mediaTypes.every((t) => t === 'audio');
+    callback(audioOnly && isMainWindow(contents) && isAllowedRendererUrl(contents.getURL()));
+  });
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => {
+    if (permission !== 'media') return false;
+    return (details as { mediaType?: string }).mediaType !== 'video' && isMainWindow(contents);
+  });
 }
 
 function createMainWindow(): void {
@@ -512,7 +554,9 @@ app.on('render-process-gone', (_event, contents, details) => {
   }
 });
 
-registerMediaScheme();
+registerMediaScheme([MODEL_SCHEME_DEFINITION]);
+// The offline speech recogniser runs on several CPU cores, which needs SharedArrayBuffer.
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -528,6 +572,10 @@ if (!app.requestSingleInstanceLock()) {
     installSecurityPolicies();
     loadSettings();
     handleMediaProtocol();
+    handleModelProtocol();
+    void initVoice((state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('voice:state', state);
+    });
     outputs = new OutputManager({
       webPreferences: { ...SECURE_WEB_PREFERENCES, preload: path.join(__dirname, 'preload.js') },
       load: (win, role) => loadRenderer(win, `/output/${role}`),
