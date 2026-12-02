@@ -78,7 +78,12 @@ async function downloadFile(url: string, target: string, onBytes: (n: number) =>
   const timer = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
   try {
     const response = await net.fetch(url, { signal: controller.signal });
-    if (!response.ok || !response.body) throw new Error(`The download server answered ${response.status}.`);
+    if (!response.ok || !response.body) {
+      const error = new ServerError(`The download server is not answering properly (error ${response.status}).`);
+      // Busy or briefly down: worth another try.
+      if (response.status >= 500 || response.status === 429) throw Object.assign(new Error(error.message), { code: 'ESERVERBUSY' });
+      throw error;
+    }
     await fs.mkdir(path.dirname(target), { recursive: true });
     const handle = await fs.open(`${target}.part`, 'w');
     let total = 0;
@@ -101,7 +106,42 @@ async function downloadFile(url: string, target: string, onBytes: (n: number) =>
   }
 }
 
-/** Downloads a speech model. Progress is reported through the state callback. */
+class ServerError extends Error {}
+
+/** Wi-Fi drops, DNS failures and the like: worth trying again. A server refusal is not. */
+function isNetworkError(error: unknown): boolean {
+  if (error instanceof ServerError) return false;
+  const e = error as NodeJS.ErrnoException;
+  return e.code === 'ESERVERBUSY' || e.name === 'AbortError' || /net::ERR_|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|network/i.test(e.message ?? '');
+}
+
+/** What went wrong, in words an operator can act on. */
+function downloadProblem(error: unknown): string {
+  const e = error as NodeJS.ErrnoException;
+  if (e.code === 'ENOSPC') return 'There is not enough free disk space for the speech model.';
+  if (error instanceof ServerError || e.code === 'ESERVERBUSY') return `${e.message} Try again later.`;
+  if (e.name === 'AbortError') return 'The download took too long. Check the internet connection, then click Download again. Finished parts are kept.';
+  if (isNetworkError(error)) return 'KVLOG could not reach the download server. Check that this PC is connected to the internet, then click Download again. Finished parts are kept.';
+  return `Could not download the speech model: ${e.message}`;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const RETRY_WAITS_MS = [2000, 6000, 15000];
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await fs.access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Downloads a speech model. Progress is reported through the state callback. Each file is tried
+ * again after a network problem, and files already downloaded are kept, so a second click on
+ * Download continues where the first one stopped.
+ */
 export async function downloadModel(id: unknown): Promise<void> {
   if (!isModelId(id)) throw new Error('Unknown speech model.');
   if (status[id].state === 'downloading') return;
@@ -111,28 +151,48 @@ export async function downloadModel(id: unknown): Promise<void> {
   const expected = id === 'base.en' ? 77_500_000 : 41_300_000;
   let received = 0;
   let lastPercent = -1;
+  const report = () => {
+    const percent = Math.min(99, Math.floor((received / expected) * 100));
+    if (percent !== lastPercent) {
+      lastPercent = percent;
+      status[id] = { state: 'downloading', percent };
+      changed();
+    }
+  };
   status[id] = { state: 'downloading', percent: 0 };
   changed();
   try {
-    await fs.rm(folder, { recursive: true, force: true });
+    await fs.mkdir(folder, { recursive: true });
     for (const file of MODEL_FILES) {
+      const target = path.join(folder, ...file.split('/'));
+      // Files are only renamed into place once complete, and the version is pinned, so a file that is there is good.
+      if (await exists(target)) {
+        received += (await fs.stat(target)).size;
+        report();
+        continue;
+      }
       const url = `https://huggingface.co/${repo}/resolve/${revision}/${file}`;
-      await downloadFile(url, path.join(folder, ...file.split('/')), (n) => {
-        received += n;
-        const percent = Math.min(99, Math.floor((received / expected) * 100));
-        if (percent !== lastPercent) {
-          lastPercent = percent;
-          status[id] = { state: 'downloading', percent };
-          changed();
+      for (let attempt = 0; ; attempt++) {
+        let thisAttempt = 0;
+        try {
+          await downloadFile(url, target, (n) => {
+            thisAttempt += n;
+            received += n;
+            report();
+          });
+          break;
+        } catch (error) {
+          received -= thisAttempt;
+          report();
+          if (!isNetworkError(error) || attempt >= RETRY_WAITS_MS.length) throw error;
+          await sleep(RETRY_WAITS_MS[attempt]);
         }
-      });
+      }
     }
     await fs.writeFile(path.join(folder, DONE_MARKER), new Date().toISOString(), 'utf8');
     status[id] = { state: 'ready' };
   } catch (error) {
-    await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
-    const message = (error as Error).name === 'AbortError' ? 'The download took too long. Check the internet connection and try again.' : `Could not download the speech model: ${(error as Error).message}`;
-    status[id] = { state: 'error', message };
+    status[id] = { state: 'error', message: downloadProblem(error) };
   }
   changed();
 }
