@@ -129,6 +129,8 @@ export function useVoice(state: PresentationState, dispatch: Dispatch<Presentati
   const lastLiveAt = useRef(0);
   const actionId = useRef(0);
   const quoteBusy = useRef(false);
+  /** Words that arrived while a search was running: searched as soon as it ends, never dropped. */
+  const quoteWaiting = useRef<string | null>(null);
   const quoteWordsSeen = useRef(0);
 
   useEffect(() => {
@@ -232,11 +234,15 @@ export function useVoice(state: PresentationState, dispatch: Dispatch<Presentati
 
   const searchQuote = useCallback(async (text: string) => {
     const primary = readBiblePrefs(biblesRef.current).primary;
-    if (!primary || !window.kvlog || quoteBusy.current) return;
+    if (!primary || !window.kvlog) return;
+    if (quoteBusy.current) {
+      quoteWaiting.current = text;
+      return;
+    }
     quoteBusy.current = true;
     try {
-      const [best] = await window.kvlog.findBibleQuote(primary.id, lastWords(text, 30));
-      const strength = phraseStrength(best, settingsRef.current.sensitivity);
+      const [best, runnerUp] = await window.kvlog.findBibleQuote(primary.id, lastWords(text, 30));
+      const strength = phraseStrength(best, settingsRef.current.sensitivity, runnerUp);
       if (best && strength) {
         const ref: BibleRef = { book: best.book, chapter: best.chapter, verse: best.verse, endChapter: best.chapter, endVerse: best.verse };
         await act({ kind: 'scripture', ref, strength, key: refKey(ref) });
@@ -246,6 +252,9 @@ export function useVoice(state: PresentationState, dispatch: Dispatch<Presentati
     } finally {
       quoteBusy.current = false;
     }
+    const waiting = quoteWaiting.current;
+    quoteWaiting.current = null;
+    if (waiting !== null && waiting !== text) await searchQuote(waiting);
   }, [act]);
 
   const analyse = useCallback((final: boolean) => {
@@ -260,7 +269,7 @@ export function useVoice(state: PresentationState, dispatch: Dispatch<Presentati
     if (opts.scripture) {
       const primary = readBiblePrefs(biblesRef.current).primary;
       const names = new Map(primary?.books.map((b) => [b.n, b.name]) ?? []);
-      const refs = findSpokenReferences(said, names);
+      const refs = findSpokenReferences(said, names, (ref) => !primary || checkReference(primary, ref) !== null);
       const tokens = speechTokens(said).length;
       // A reference at the very end of unfinished speech may still be growing ("John 3… 16").
       const usable = refs.filter((r) => final || r.end < tokens).pop();

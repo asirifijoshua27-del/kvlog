@@ -433,7 +433,7 @@ function quoteIndexFor(bible: StoredBible): PhraseIndex<VerseLocation> {
   for (const book of bible.books) {
     book.chapters.forEach((verses, c) => verses.forEach((text, v) => items.push({ entry: { book: book.n, chapter: c + 1, verse: v + 1 }, text })));
   }
-  const index = new PhraseIndex(items);
+  const index = new PhraseIndex(items, { weighCommon: true });
   quoteIndexes.set(bible, index);
   return index;
 }

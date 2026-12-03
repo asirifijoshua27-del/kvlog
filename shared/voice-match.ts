@@ -115,11 +115,35 @@ const RANGE_WORDS = new Set(['to', 'through', 'thru', 'till', 'until', 'and']);
 
 const isNum = (t: string | undefined): t is string => t !== undefined && /^\d{1,3}$/.test(t);
 
+/** Without a Bible to check against: the largest chapter and verse numbers there are. */
+const roughlyValid = (ref: BibleRef) => ref.chapter >= 1 && ref.chapter <= 150 && (ref.verse === null || (ref.verse >= 1 && ref.verse <= 176));
+
 /**
- * Finds references like "John chapter three verse sixteen", "Romans 8 28",
- * "first Corinthians thirteen four to seven" or "Psalm 23" in what was heard.
+ * Speech recognisers often write "John three sixteen" as "John 316". Returns the ways the
+ * digits can be cut into chapter and verse that exist (3:16 and 31:6; John has no chapter 31).
  */
-export function findSpokenReferences(text: string, localNames?: ReadonlyMap<number, string>): SpokenReference[] {
+function splitNumber(book: number, digits: string, isValid: (ref: BibleRef) => boolean): BibleRef[] {
+  const out: BibleRef[] = [];
+  for (let cut = 1; cut < digits.length; cut++) {
+    const c = digits.slice(0, cut);
+    const v = digits.slice(cut);
+    if (c.startsWith('0') || v.startsWith('0')) continue;
+    const ref: BibleRef = { book, chapter: Number(c), verse: Number(v), endChapter: Number(c), endVerse: Number(v) };
+    if (roughlyValid(ref) && isValid(ref)) out.push(ref);
+  }
+  return out;
+}
+
+/**
+ * Finds references like "John chapter three verse sixteen", "Romans 8 28", "John 316",
+ * "first Corinthians thirteen four to seven" or "Psalm 23" in what was heard.
+ * `isValid` checks a reference against the Bible in use (does John 31:6 exist?).
+ */
+export function findSpokenReferences(
+  text: string,
+  localNames?: ReadonlyMap<number, string>,
+  isValid: (ref: BibleRef) => boolean = () => true
+): SpokenReference[] {
   const tokens = speechTokens(text);
   const local = new Map<string, number>();
   if (localNames) for (const [n, name] of localNames) local.set(normalizeBookName(name), n);
@@ -132,12 +156,14 @@ export function findSpokenReferences(text: string, localNames?: ReadonlyMap<numb
       continue;
     }
     let k = hit.next;
-    if (CHAPTER_WORDS.has(tokens[k])) k += 1;
-    if (!isNum(tokens[k])) {
+    const saidChapter = CHAPTER_WORDS.has(tokens[k]);
+    if (saidChapter) k += 1;
+    if (!isNum(tokens[k]) && !/^\d{4}$/.test(tokens[k] ?? '')) {
       i = hit.next;
       continue;
     }
-    const chapter = Number(tokens[k]);
+    const chapterDigits = tokens[k];
+    let chapter = Number(chapterDigits);
     k += 1;
     let verse: number | null = null;
     if (VERSE_WORDS.has(tokens[k]) && isNum(tokens[k + 1])) {
@@ -146,6 +172,26 @@ export function findSpokenReferences(text: string, localNames?: ReadonlyMap<numb
     } else if (isNum(tokens[k])) {
       verse = Number(tokens[k]);
       k += 1;
+    } else if (!saidChapter && tokens[k] === 'to' && isNum(tokens[k + 1])) {
+      // "John 3-16" as a recogniser writes "John three sixteen".
+      const asVerse: BibleRef = { book: hit.book, chapter, verse: Number(tokens[k + 1]), endChapter: chapter, endVerse: Number(tokens[k + 1]) };
+      if (roughlyValid(asVerse) && isValid(asVerse)) {
+        verse = asVerse.verse;
+        k += 2;
+      }
+    }
+    let merged: DetectionStrength | null = null;
+    if (verse === null && !saidChapter) {
+      const whole: BibleRef = { book: hit.book, chapter, verse: null, endChapter: chapter, endVerse: null };
+      if (!(roughlyValid(whole) && isValid(whole))) {
+        const options = splitNumber(hit.book, chapterDigits, isValid);
+        if (options.length > 0) {
+          chapter = options[0].chapter;
+          verse = options[0].verse;
+          // 1:11 or 11:1? Only one way makes sense: show it. Otherwise only suggest it.
+          merged = options.length === 1 ? 'strong' : 'weak';
+        }
+      }
     }
     let endVerse: number | null = verse;
     if (verse !== null && RANGE_WORDS.has(tokens[k])) {
@@ -156,10 +202,11 @@ export function findSpokenReferences(text: string, localNames?: ReadonlyMap<numb
         k = j + 1;
       }
     }
-    if (chapter >= 1 && chapter <= 150 && (verse === null || verse >= 1)) {
+    const ref: BibleRef = { book: hit.book, chapter, verse, endChapter: chapter, endVerse };
+    if (roughlyValid(ref)) {
       found.push({
-        ref: { book: hit.book, chapter, verse, endChapter: chapter, endVerse },
-        strength: verse === null ? 'weak' : 'strong',
+        ref,
+        strength: merged ?? (verse === null ? 'weak' : 'strong'),
         end: k
       });
     }
@@ -213,7 +260,10 @@ function trigramKeys(words: string[]): string[] {
 
 export interface PhraseMatch<T> {
   entry: T;
-  /** How many three-word runs of what was heard appear in the entry. */
+  /**
+   * How many three-word runs of what was heard appear in the entry. With weighCommon, common
+   * runs count for a half or a quarter.
+   */
   matched: number;
   /** matched / the smaller of (runs heard, runs in the entry). 1 = every possible run matched. */
   coverage: number;
@@ -228,8 +278,11 @@ export class PhraseIndex<T> {
   private readonly texts: string[];
   private readonly offsets: Uint32Array;
   private readonly postings: Uint32Array;
+  private readonly weighCommon: boolean;
 
-  constructor(items: Iterable<{ entry: T; text: string }>) {
+  /** weighCommon: count runs found in many entries for less (for a whole Bible, not songs). */
+  constructor(items: Iterable<{ entry: T; text: string }>, { weighCommon = false }: { weighCommon?: boolean } = {}) {
+    this.weighCommon = weighCommon;
     this.entries = [];
     this.texts = [];
     const hashes: Uint32Array[] = [];
@@ -256,6 +309,18 @@ export class PhraseIndex<T> {
     return this.entries.length;
   }
 
+  /**
+   * How much a matching three-word run counts. Runs found in many entries ("of the lord",
+   * "house of the") say little about which one was meant, so they count for less.
+   */
+  private weight(key: string): number {
+    const [a, b, c] = key.split(' ');
+    const h = hashTrigram(a, b, c);
+    const used = this.offsets[h + 1] - this.offsets[h];
+    if (!this.weighCommon) return 1;
+    return used <= 25 ? 1 : used <= 250 ? 0.5 : 0.25;
+  }
+
   /** Best matches for the last `maxWords` words heard, best first. */
   search(heard: string, { maxWords = 30, limit = 3, filter }: { maxWords?: number; limit?: number; filter?: (entry: T) => boolean } = {}): PhraseMatch<T>[] {
     const words = phraseWords(heard).slice(-maxWords);
@@ -276,15 +341,27 @@ export class PhraseIndex<T> {
       .filter(([id]) => !filter || filter(this.entries[id]))
       .sort((a, b) => b[1] - a[1])
       .slice(0, 12);
+    const heardList = trigramKeys(words);
     const results: PhraseMatch<T>[] = [];
     for (const [id] of candidates) {
       // Check the real words: different runs can share a bucket.
       const entryKeys = new Set(trigramKeys(phraseWords(this.texts[id])));
       let matched = 0;
-      for (const key of heardKeys) if (entryKeys.has(key)) matched += 1;
-      if (matched === 0) continue;
-      const coverage = matched / Math.max(1, Math.min(heardKeys.size, entryKeys.size));
-      results.push({ entry: this.entries[id], matched, coverage });
+      let runs = 0;
+      for (const key of heardKeys) {
+        if (!entryKeys.has(key)) continue;
+        runs += 1;
+        matched += this.weight(key);
+      }
+      if (runs === 0) continue;
+      // Measured over the stretch of speech that matched, so talk before and after a quote
+      // ("church, listen: … amen") does not make it look less sure.
+      const first = heardList.findIndex((key) => entryKeys.has(key));
+      let last = heardList.length - 1;
+      while (!entryKeys.has(heardList[last])) last -= 1;
+      const span = new Set(heardList.slice(first, last + 1)).size;
+      const coverage = runs / Math.max(1, Math.min(span, entryKeys.size));
+      results.push({ entry: this.entries[id], matched: Math.round(matched * 4) / 4, coverage });
     }
     return results.sort((a, b) => b.matched - a.matched || b.coverage - a.coverage).slice(0, limit);
   }
@@ -302,16 +379,24 @@ export const SENSITIVITY_LABELS: Record<Sensitivity, string> = {
 
 /** Three-word runs that must match before a quote or lyric is shown (strong) or suggested (weak). */
 export const PHRASE_THRESHOLDS: Record<Sensitivity, { strong: number; weak: number; coverage: number }> = {
-  careful: { strong: 6, weak: 4, coverage: 0.6 },
+  careful: { strong: 5, weak: 3, coverage: 0.6 },
   balanced: { strong: 4, weak: 3, coverage: 0.5 },
   eager: { strong: 3, weak: 2, coverage: 0.4 }
 };
 
-/** strong, weak or null, for a phrase match at this sensitivity. */
-export function phraseStrength(match: { matched: number; coverage: number } | null | undefined, sensitivity: Sensitivity): DetectionStrength | null {
+/**
+ * strong, weak or null, for a phrase match at this sensitivity. When the next best match is
+ * almost as good (the same words are in several verses), it is only a suggestion.
+ */
+export function phraseStrength(
+  match: { matched: number; coverage: number } | null | undefined,
+  sensitivity: Sensitivity,
+  runnerUp?: { matched: number } | null
+): DetectionStrength | null {
   if (!match) return null;
   const t = PHRASE_THRESHOLDS[sensitivity];
-  if (match.matched >= t.strong && match.coverage >= t.coverage) return 'strong';
+  const clear = !runnerUp || runnerUp.matched < match.matched * 0.8;
+  if (match.matched >= t.strong && match.coverage >= t.coverage && clear) return 'strong';
   if (match.matched >= t.weak) return 'weak';
   return null;
 }

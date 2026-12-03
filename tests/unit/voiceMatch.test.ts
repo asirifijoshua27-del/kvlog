@@ -44,6 +44,32 @@ describe('findSpokenReferences', () => {
     expect(refs.map((r) => r.book)).toEqual([1, 43]);
   });
 
+  // John has 21 chapters and 3:16 exists; enough of a Bible to check against.
+  const CHAPTERS: Record<number, number[]> = { 43: [51, 25, 36, 54, 47, 71, 53, 59, 41, 42, 57, 50, 38, 31, 27, 33, 26, 40, 42, 31, 25], 19: [6, 12, 8, 8, 12, 10, 17, 9, 20, 18, 7, 8, 6, 7, 5, 11, 15, 50, 14, 9, 13, 31, 6] };
+  const exists = (r: { book: number; chapter: number; verse: number | null }) => {
+    const verses = CHAPTERS[r.book]?.[r.chapter - 1];
+    return verses !== undefined && (r.verse === null || r.verse <= verses);
+  };
+  const checked = (text: string) => findSpokenReferences(text, undefined, exists).map((r) => ({ ...r.ref, strength: r.strength }));
+
+  it('reads chapter and verse run together, as recognisers write them', () => {
+    // "John three sixteen" often comes out as "John 316": John has no chapter 316 or 31.
+    expect(checked('the Bible says in John 316')).toEqual([{ book: 43, chapter: 3, verse: 16, endChapter: 3, endVerse: 16, strength: 'strong' }]);
+    expect(checked('John 3-16')[0]).toMatchObject({ chapter: 3, verse: 16, strength: 'strong' });
+    expect(checked('John 3.16')[0]).toMatchObject({ chapter: 3, verse: 16, strength: 'strong' });
+    expect(checked('Psalm 231')[0]).toMatchObject({ book: 19, chapter: 23, verse: 1, strength: 'strong' });
+  });
+
+  it('only suggests a run-together number that can be read two ways', () => {
+    // John 1:11 and John 11:1 both exist.
+    expect(checked('John 111')[0]).toMatchObject({ chapter: 1, verse: 11, strength: 'weak' });
+  });
+
+  it('keeps a real chapter as a chapter', () => {
+    expect(checked('John 21')[0]).toMatchObject({ chapter: 21, verse: null, strength: 'weak' });
+    expect(checked('John chapter 316')).toEqual([]);
+  });
+
   it('accepts a Bible’s own book names', () => {
     const twi = new Map([[43, 'Yohane']]);
     expect(findSpokenReferences('Yohane 3 16', twi)[0].ref).toMatchObject({ book: 43, chapter: 3, verse: 16 });
@@ -83,6 +109,22 @@ describe('PhraseIndex', () => {
   it('finds nothing in ordinary speech', () => {
     const results = index.search('good morning church please be seated and let us pray together');
     expect(results.every((r) => phraseStrength(r, 'balanced') === null)).toBe(true);
+  });
+
+  it('is sure of a quote said in the middle of other talk', () => {
+    const [best] = index.search('church I want you to hear this this morning for God so loved the world that he gave his only son amen somebody');
+    expect(best.entry).toBe('John 3:16');
+    expect(phraseStrength(best, 'balanced')).toBe('strong');
+  });
+
+  it('only suggests words found in several verses', () => {
+    const twice = new PhraseIndex([
+      { entry: 'Psalm 136:1', text: 'O give thanks unto the LORD; for he is good: for his mercy endureth for ever.' },
+      { entry: 'Psalm 118:1', text: 'O give thanks unto the LORD; for he is good: because his mercy endureth for ever.' }
+    ]);
+    const [best, runnerUp] = twice.search('o give thanks unto the lord for he is good');
+    expect(phraseStrength(best, 'balanced')).toBe('strong');
+    expect(phraseStrength(best, 'balanced', runnerUp)).toBe('weak');
   });
 
   it('can be limited to some entries', () => {

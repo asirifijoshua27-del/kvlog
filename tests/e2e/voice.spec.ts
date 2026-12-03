@@ -56,7 +56,7 @@ $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 16000, ([Syste
 $s.SetOutputToWaveFile('${file.replace(/'/g, "''")}', $fmt)
 $p = New-Object System.Speech.Synthesis.PromptBuilder
 $p.AppendBreak([TimeSpan]::FromSeconds(2))
-$p.AppendText('Good morning church. Please turn with me to John chapter three verse sixteen.')
+$p.AppendText('Good morning church. Please turn with me to John three sixteen.')
 $p.AppendBreak([TimeSpan]::FromSeconds(4))
 $p.AppendText('And David said, the Lord is my shepherd, I shall not want. He maketh me to lie down in green pastures.')
 $p.AppendBreak([TimeSpan]::FromSeconds(4))
@@ -113,7 +113,7 @@ test('projects a spoken reference, a quoted verse and a sung song', async () => 
   await expect(strip).toBeVisible();
   await expect(strip).not.toHaveClass(/is-error/, { timeout: 60_000 });
 
-  // "John chapter three verse sixteen" goes live.
+  // "John three sixteen", which recognisers often write as "John 316", goes live.
   await expect(strip.locator('.voice-action.is-live')).toContainText('John 3:16', { timeout: 90_000 });
   const heardFirst = await strip.locator('.voice-heard').textContent();
   console.log('Heard:', heardFirst);
